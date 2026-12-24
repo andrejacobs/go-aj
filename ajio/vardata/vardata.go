@@ -21,6 +21,7 @@
 package vardata
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ type VariableDataFixedLen[S constraints.Unsigned] struct {
 	size     int // the size in bytes used for the data prefix
 	maxValue S   // the maximum size of the integer
 	order    binary.ByteOrder
+	limit    uint64 // the maximum size that may be read (0 = no limit), see WithLimit
 	write    writeFunc
 	read     readFunc
 }
@@ -103,6 +105,20 @@ func (v VariableDataFixedLen[S]) ByteOrder() binary.ByteOrder {
 	return v.order
 }
 
+// WithLimit returns a copy that refuses to read data bigger than limit bytes
+// (ErrDataTooLarge). Use this when reading untrusted input, so that a corrupt
+// size prefix can't be used to make the reader allocate huge amounts of memory.
+// A limit of 0 means no limit (the default).
+func (v VariableDataFixedLen[S]) WithLimit(limit uint64) VariableDataFixedLen[S] {
+	v.limit = limit
+	return v
+}
+
+// Limit returns the maximum size that may be read (0 = no limit).
+func (v VariableDataFixedLen[S]) Limit() uint64 {
+	return v.limit
+}
+
 // Write the size of the data (i.e len(data)) followed by that data itself.
 // Returns the number of bytes written including the size of the prefix.
 func (v VariableDataFixedLen[S]) Write(w io.Writer, data []byte) (int, error) {
@@ -118,7 +134,13 @@ func (v VariableDataFixedLen[S]) Write(w io.Writer, data []byte) (int, error) {
 // A new buffer will be allocated if the provided one is not large enough to hold the data.
 // Returns the buffer and the number of bytes read including the size of the prefix.
 func (v VariableDataFixedLen[S]) Read(r io.Reader, buffer []byte) ([]byte, int, error) {
-	return v.read(r, buffer, v.order)
+	size, n, err := v.read(r, v.order)
+	if err != nil {
+		return nil, n, fmt.Errorf("failed to read the size of the data. %w", err)
+	}
+
+	data, dn, err := readData(r, size, v.limit, buffer)
+	return data, n + dn, err
 }
 
 // Write a string using the generic Write method to prefix the length of the string first and reducing allocs.
@@ -170,6 +192,7 @@ func (v VariableDataFixedLen[S]) ReadString(r io.Reader) (string, int, error) {
 // The default byte order is little endian.
 type VariableData struct {
 	order binary.ByteOrder
+	limit uint64 // the maximum size that may be read (0 = no limit), see WithLimit
 }
 
 // Create a new VariableDataVarInt instance that will use between 1 and 10 bytes for the data prefix size.
@@ -182,15 +205,28 @@ func (v VariableData) ByteOrder() binary.ByteOrder {
 	return v.order
 }
 
+// WithLimit returns a copy that refuses to read data bigger than limit bytes
+// (ErrDataTooLarge). Use this when reading untrusted input, so that a corrupt
+// size prefix can't be used to make the reader allocate huge amounts of memory.
+// A limit of 0 means no limit (the default).
+func (v VariableData) WithLimit(limit uint64) VariableData {
+	v.limit = limit
+	return v
+}
+
+// Limit returns the maximum size that may be read (0 = no limit).
+func (v VariableData) Limit() uint64 {
+	return v.limit
+}
+
 // Write the size of the data (i.e len(data)) followed by that data itself.
 // Returns the number of bytes written including the size of the prefix.
 func (v VariableData) Write(w io.Writer, data []byte) (int, error) {
 	dataLen := len(data)
 
-	varintBuf := make([]byte, binary.MaxVarintLen64)
+	var varintBuf [binary.MaxVarintLen64]byte
 	varintSize := binary.PutUvarint(varintBuf[:], uint64(dataLen))
-	varintBuf = varintBuf[:varintSize]
-	_, err := w.Write(varintBuf)
+	_, err := w.Write(varintBuf[:varintSize])
 	if err != nil {
 		return 0, err
 	}
@@ -208,28 +244,17 @@ func (v VariableData) Read(r Reader, buffer []byte) ([]byte, int, error) {
 		return nil, varintSize, err
 	}
 
-	if cap(buffer) < int(dataLen) {
-		buffer = make([]byte, dataLen)
-	} else {
-		buffer = buffer[:dataLen]
-	}
-
-	n, err := io.ReadFull(r, buffer)
-	if err != nil {
-		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", dataLen, err)
-	}
-
-	return buffer, n + varintSize, nil
+	data, n, err := readData(r, dataLen, v.limit, buffer)
+	return data, n + varintSize, err
 }
 
 // Write a string using the generic Write method to prefix the length of the string first and reducing allocs.
 func (v VariableData) WriteString(w io.Writer, data string) (int, error) {
 	dataLen := len(data)
 
-	varintBuf := make([]byte, binary.MaxVarintLen64)
+	var varintBuf [binary.MaxVarintLen64]byte
 	varintSize := binary.PutUvarint(varintBuf[:], uint64(dataLen))
-	varintBuf = varintBuf[:varintSize]
-	_, err := w.Write(varintBuf)
+	_, err := w.Write(varintBuf[:varintSize])
 	if err != nil {
 		return 0, err
 	}
@@ -265,7 +290,7 @@ func (v VariableData) readUvarint(r io.ByteReader) (uint64, int, error) {
 			if i > 0 && err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
-			return x, i + 1, err
+			return x, i, err
 		}
 		if b < 0x80 {
 			if i == binary.MaxVarintLen64-1 && b > 1 {
@@ -284,7 +309,9 @@ var errOverflow = errors.New("binary: varint overflows a 64-bit integer")
 //-----------------------------------------------------------------------------
 
 type writeFunc func(w io.Writer, data []byte, count int, order binary.ByteOrder) (int, error)
-type readFunc func(r io.Reader, buffer []byte, order binary.ByteOrder) ([]byte, int, error)
+
+// readFunc reads the size prefix and returns the size and the number of bytes read.
+type readFunc func(r io.Reader, order binary.ByteOrder) (uint64, int, error)
 
 func writeUint8(w io.Writer, data []byte, count int, order binary.ByteOrder) (int, error) {
 	if err := binary.Write(w, order, uint8(count)); err != nil {
@@ -322,82 +349,76 @@ func writeUint64(w io.Writer, data []byte, count int, order binary.ByteOrder) (i
 	return n + 8, err
 }
 
-func readUint8(r io.Reader, buffer []byte, order binary.ByteOrder) ([]byte, int, error) {
-	var count uint8
-	if err := binary.Read(r, order, &count); err != nil {
-		return nil, 0, fmt.Errorf("failed to read the size of the data. %w", err)
+func readUint8(r io.Reader, order binary.ByteOrder) (uint64, int, error) {
+	var size uint8
+	if err := binary.Read(r, order, &size); err != nil {
+		return 0, 0, err
 	}
-
-	if cap(buffer) < int(count) {
-		buffer = make([]byte, count)
-	} else {
-		buffer = buffer[:count]
-	}
-
-	n, err := io.ReadFull(r, buffer)
-	if err != nil {
-		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", count, err)
-	}
-
-	return buffer, n + 1, nil
+	return uint64(size), 1, nil
 }
 
-func readUint16(r io.Reader, buffer []byte, order binary.ByteOrder) ([]byte, int, error) {
-	var count uint16
-	if err := binary.Read(r, order, &count); err != nil {
-		return nil, 0, fmt.Errorf("failed to read the size of the data. %w", err)
+func readUint16(r io.Reader, order binary.ByteOrder) (uint64, int, error) {
+	var size uint16
+	if err := binary.Read(r, order, &size); err != nil {
+		return 0, 0, err
 	}
-
-	if cap(buffer) < int(count) {
-		buffer = make([]byte, count)
-	} else {
-		buffer = buffer[:count]
-	}
-
-	n, err := io.ReadFull(r, buffer)
-	if err != nil {
-		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", count, err)
-	}
-
-	return buffer, n + 2, nil
+	return uint64(size), 2, nil
 }
 
-func readUint32(r io.Reader, buffer []byte, order binary.ByteOrder) ([]byte, int, error) {
-	var count uint32
-	if err := binary.Read(r, order, &count); err != nil {
-		return nil, 0, fmt.Errorf("failed to read the size of the data. %w", err)
+func readUint32(r io.Reader, order binary.ByteOrder) (uint64, int, error) {
+	var size uint32
+	if err := binary.Read(r, order, &size); err != nil {
+		return 0, 0, err
 	}
-
-	if cap(buffer) < int(count) {
-		buffer = make([]byte, count)
-	} else {
-		buffer = buffer[:count]
-	}
-
-	n, err := io.ReadFull(r, buffer)
-	if err != nil {
-		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", count, err)
-	}
-
-	return buffer, n + 4, nil
+	return uint64(size), 4, nil
 }
 
-func readUint64(r io.Reader, buffer []byte, order binary.ByteOrder) ([]byte, int, error) {
-	var count uint64
-	if err := binary.Read(r, order, &count); err != nil {
-		return nil, 0, fmt.Errorf("failed to read the size of the data. %w", err)
+func readUint64(r io.Reader, order binary.ByteOrder) (uint64, int, error) {
+	var size uint64
+	if err := binary.Read(r, order, &size); err != nil {
+		return 0, 0, err
+	}
+	return size, 8, nil
+}
+
+// ErrDataTooLarge is returned when the size prefix is bigger than the limit
+// (see WithLimit) or than what can be allocated.
+var ErrDataTooLarge = errors.New("vardata: data is too large")
+
+// Data up to this size is read into a buffer that is allocated upfront.
+// Anything bigger is read in chunks, so the memory used grows with the data
+// that is actually available instead of with what the size prefix claims.
+const allocUpfrontSize = 1 << 20
+
+// readData reads exactly size bytes, reusing buffer when it is big enough.
+func readData(r io.Reader, size uint64, limit uint64, buffer []byte) ([]byte, int, error) {
+	if (limit > 0) && (size > limit) {
+		return nil, 0, fmt.Errorf("%w: size %d exceeds the limit of %d bytes", ErrDataTooLarge, size, limit)
+	}
+	if size > math.MaxInt {
+		return nil, 0, fmt.Errorf("%w: size %d can't be allocated", ErrDataTooLarge, size)
 	}
 
-	if cap(buffer) < int(count) {
-		buffer = make([]byte, count)
-	} else {
-		buffer = buffer[:count]
+	switch {
+	case uint64(cap(buffer)) >= size:
+		buffer = buffer[:size]
+	case size <= allocUpfrontSize:
+		buffer = make([]byte, size)
+	default:
+		var b bytes.Buffer
+		n, err := io.CopyN(&b, r, int64(size))
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, int(n), fmt.Errorf("failed to read the expected size %d of data. %w", size, err)
+		}
+		return b.Bytes(), int(n), nil
 	}
 
 	n, err := io.ReadFull(r, buffer)
 	if err != nil {
-		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", count, err)
+		return nil, n, fmt.Errorf("failed to read the expected size %d of data. %w", size, err)
 	}
-
-	return buffer, n + 8, nil
+	return buffer, n, nil
 }
