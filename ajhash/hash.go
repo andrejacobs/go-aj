@@ -26,7 +26,10 @@ import (
 	"crypto/sha1" // #nosec G505 -- SHA1 is not used for cryptography
 	"crypto/sha256"
 	"crypto/sha512"
+	"errors"
+	"fmt"
 	"hash"
+	"strings"
 )
 
 // Algo specifies the type of hashing algorithm being used and provides helper functions.
@@ -42,6 +45,36 @@ const (
 	DefaultAlgo = AlgoSHA256 // The default hash algorithm is SHA-256
 )
 
+// ErrUnknownAlgo is returned by ParseAlgo for a name it does not know.
+var ErrUnknownAlgo = errors.New("unknown hashing algorithm")
+
+// Valid reports whether h is one of the supported algorithms.
+// Size, Hasher, ZeroValue and Buffer panic for an algorithm that is not valid,
+// so check this first when the value comes from untrusted input (e.g. a file).
+func (h Algo) Valid() bool {
+	switch h {
+	case AlgoSHA1, AlgoSHA256, AlgoSHA512:
+		return true
+	default:
+		return false
+	}
+}
+
+// ParseAlgo returns the algorithm for a name such as "sha256", "SHA-256" or
+// "sha-1" (case insensitive, the dash is optional).
+func ParseAlgo(name string) (Algo, error) {
+	switch strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), "-", "") {
+	case "sha1":
+		return AlgoSHA1, nil
+	case "sha256":
+		return AlgoSHA256, nil
+	case "sha512":
+		return AlgoSHA512, nil
+	default:
+		return 0, fmt.Errorf("%w %q, valid values are sha1, sha256 and sha512", ErrUnknownAlgo, name)
+	}
+}
+
 // Return the size of bytes that a digest for the hashing algorithm uses.
 func (h Algo) Size() int {
 	return h.cryptoHash().Size()
@@ -56,7 +89,7 @@ func (h Algo) cryptoHash() crypto.Hash {
 	case AlgoSHA512:
 		return crypto.SHA512
 	default:
-		panic("not yet implemented!")
+		panic(fmt.Sprintf("unknown hashing algorithm %d", h))
 	}
 }
 
@@ -84,7 +117,7 @@ func (h Algo) Hasher() hash.Hash {
 	case AlgoSHA512:
 		return sha512.New()
 	default:
-		panic("unknown hashing algorithm")
+		panic(fmt.Sprintf("unknown hashing algorithm %d", h))
 	}
 }
 
@@ -98,7 +131,7 @@ func (h Algo) ZeroValue() []byte {
 	case AlgoSHA512:
 		return make([]byte, sha512.Size) // 64 bytes
 	default:
-		panic("unknown hashing algorithm")
+		panic(fmt.Sprintf("unknown hashing algorithm %d", h))
 	}
 }
 

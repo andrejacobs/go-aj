@@ -24,6 +24,7 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -124,3 +125,27 @@ const (
 	expectedSHA256 = "2d2a94f4aebb2aaa87da022f344b14ed4d49843838cd2511b42065b6d661564f"
 	expectedSHA512 = "cf12f85cfeada9999644c8f73e3b258a44d363506eea7f105e7c93304f80abdd51d3c5107b799a3bd149683f588ff3948be8e5bc697d40e6437785a69ab896dc"
 )
+
+// valueWriter is an io.Writer that is not a pointer.
+type valueWriter struct{ n *int }
+
+func (w valueWriter) Write(p []byte) (int, error) {
+	*w.n += len(p)
+	return len(p), nil
+}
+
+// HashFromReader used to panic (reflect.Value.IsNil) when w was a value type.
+func TestHashFromReaderWithValueWriter(t *testing.T) {
+	count := 0
+	require.NotPanics(t, func() {
+		_, n, err := file.HashFromReader(context.Background(), strings.NewReader("hello"), sha1.New(), valueWriter{n: &count}) //nolint:gosec // test only
+		require.NoError(t, err)
+		assert.Equal(t, uint64(5), n)
+	})
+	assert.Equal(t, 5, count)
+
+	// A typed nil pointer is still treated as "no writer"
+	var nilBuf *bytes.Buffer
+	_, _, err := file.HashFromReader(context.Background(), strings.NewReader("hello"), sha1.New(), nilBuf) //nolint:gosec // test only
+	require.NoError(t, err)
+}
