@@ -24,7 +24,7 @@ package random
 import (
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -42,7 +42,7 @@ func Path(base string, minDirs int, maxDirs int, minNameLen int, maxNameLen int)
 			sb.WriteRune(os.PathSeparator)
 		}
 	}
-	return path.Join(base, sb.String())
+	return filepath.Join(base, sb.String())
 }
 
 // Generate a slice of random paths
@@ -72,7 +72,7 @@ func CreateFiles(dir string,
 	currentTotalSize := uint64(0)
 
 	for i := 0; i < Int(minFiles, maxFiles); i++ {
-		path := path.Join(dir, fmt.Sprintf("%s-%d", String(Int(1, 16)), i))
+		path := filepath.Join(dir, fmt.Sprintf("%s-%d", String(Int(1, 16)), i))
 		if currentTotalSize < maxTotalSize {
 			amount := min(int64(Int(0, int(maxSize))), int64(maxTotalSize-currentTotalSize))
 			err := CreateFile(path, amount)

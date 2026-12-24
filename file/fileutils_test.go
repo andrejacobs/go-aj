@@ -20,7 +20,6 @@
 package file_test
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -117,6 +116,7 @@ func TestReplaceExt(t *testing.T) {
 func TestRemoveIfExists(t *testing.T) {
 	f, err := os.CreateTemp("", "delme")
 	require.NoError(t, err)
+	require.NoError(t, f.Close()) // Windows can't remove an open file
 	require.NoError(t, os.Remove(f.Name()))
 
 	assert.NoError(t, file.RemoveIfExists(f.Name()))
@@ -134,7 +134,7 @@ func TestExpandPath(t *testing.T) {
 
 	r, err = file.ExpandPath("~/temp/some-file.txt")
 	require.NoError(t, err)
-	assert.Equal(t, fmt.Sprintf("%s/temp/some-file.txt", home), r)
+	assert.Equal(t, filepath.Join(home, "temp", "some-file.txt"), r)
 
 	r, err = file.ExpandPath("~")
 	require.NoError(t, err)

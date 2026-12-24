@@ -234,7 +234,7 @@ func TestWriteRead(t *testing.T) {
 
 	reader, err := trackedoffset.Open(tempFile)
 	require.NoError(t, err)
-	defer writer.Close()
+	defer reader.Close()
 
 	buffer := make([]byte, len(expected))
 	rc, err := reader.Read(buffer)
