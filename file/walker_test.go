@@ -324,7 +324,7 @@ func expectedFilepathWalk(path string) ([]string, error) {
 	return expected, nil
 }
 
-// fs.DirEntry mock
+// fs.DirEntry mock.
 type testDirEntry struct {
 	name string
 }

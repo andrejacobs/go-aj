@@ -204,7 +204,7 @@ func TestFileSyncOffset(t *testing.T) {
 	assert.NotEqual(t, actualOffset, tracker.Offset())
 
 	// Back in sync
-	tracker.SyncOffset()
+	require.NoError(t, tracker.SyncOffset())
 	actualOffset, err = f.Seek(0, io.SeekCurrent)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(actualOffset), tracker.Offset())
@@ -293,6 +293,8 @@ func TestPeekDiscardUnread(t *testing.T) {
 	assert.Equal(t, uint64(10), tracker.Offset())
 
 	count, err = tracker.Read(buffer[:])
+	require.NoError(t, err)
+	assert.Equal(t, 4, count)
 	assert.Equal(t, "brow", string(buffer[:]))
 
 	// Unread

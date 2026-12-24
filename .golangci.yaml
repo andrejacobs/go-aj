@@ -22,7 +22,7 @@
 
 version: "2"
 run:
-  tests: false
+  tests: true
 linters:
   enable:
     - godot
@@ -40,6 +40,11 @@ linters:
       - common-false-positives
       - legacy
       - std-error-handling
+    rules:
+      # Test code legitimately uses weak hashes, 0644 files etc.
+      - path: _test\.go
+        linters:
+          - gosec
     paths:
       - third_party$
       - builtin$

@@ -89,7 +89,7 @@ func TestExists(t *testing.T) {
 func TestAbsPaths(t *testing.T) {
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
-	defer os.Chdir(cwd)
+	defer func() { require.NoError(t, os.Chdir(cwd)) }()
 
 	tempDir, err := makeValidDir()
 	defer os.RemoveAll(tempDir)

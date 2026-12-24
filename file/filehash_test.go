@@ -114,7 +114,9 @@ func makeHashFile() (string, error) {
 	}
 	defer f.Close()
 
-	f.WriteString("The quick brown fox jumped over the lazy dog!")
+	if _, err := f.WriteString("The quick brown fox jumped over the lazy dog!"); err != nil {
+		return "", err
+	}
 
 	return f.Name(), nil
 }

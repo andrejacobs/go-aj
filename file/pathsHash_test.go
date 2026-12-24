@@ -69,7 +69,7 @@ func TestCalculatePathsHashConsistently(t *testing.T) {
 
 //-----------------------------------------------------------------------------
 
-// Benchmark various hashing algorithms given a path
+// Benchmark various hashing algorithms given a path.
 func BenchmarkHashingPaths(b *testing.B) {
 	paths := random.Paths("/", 1000, 2, 100, 8, 16)
 

@@ -49,30 +49,30 @@ bravo 7 delta
 echo
 `
 	r := &matches.RegexScanner{}
-	r.Add("one", "\\bquick\\b", nil)
-	r.Add("two", "fox$", nil)
+	require.NoError(t, r.Add("one", "\\bquick\\b", nil))
+	require.NoError(t, r.Add("two", "fox$", nil))
 
 	var jumpedLine string
 	var jumpedLineNumber int
-	r.Add("three", "^jumped\\b", func(key string, line string, lineNumber int, matches []string) error {
+	require.NoError(t, r.Add("three", "^jumped\\b", func(key string, line string, lineNumber int, matches []string) error {
 		jumpedLine = line
 		jumpedLineNumber = lineNumber
 		return nil
-	})
+	}))
 
-	r.Add("four", "ox|ov", func(key string, line string, lineNumber int, matches []string) error {
+	require.NoError(t, r.Add("four", "ox|ov", func(key string, line string, lineNumber int, matches []string) error {
 		assert.Len(t, matches, 1)
 		if matches[0] == "ox" || matches[0] == "ov" {
 			return nil
 		}
 		assert.Fail(t, "should not have matched: "+line)
 		return fmt.Errorf("test failed")
-	})
+	}))
 
-	r.Add("five", "(?i)DOG", nil)
-	r.Add("no-match", "zebra", nil)
+	require.NoError(t, r.Add("five", "(?i)DOG", nil))
+	require.NoError(t, r.Add("no-match", "zebra", nil))
 
-	r.Add("capture", "bravo\\s+(\\d+)\\s+delta", nil)
+	require.NoError(t, r.Add("capture", "bravo\\s+(\\d+)\\s+delta", nil))
 
 	result, err := r.Process(strings.NewReader(input))
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestRegexScannerWriteToOut(t *testing.T) {
 	fox jumped`
 
 	r := &matches.RegexScanner{}
-	r.Add("one", "\\bquick\\b", nil)
+	require.NoError(t, r.Add("one", "\\bquick\\b", nil))
 
 	buf := bytes.Buffer{}
 

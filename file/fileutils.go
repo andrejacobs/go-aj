@@ -150,7 +150,7 @@ func RemoveIfExists(path string) error {
 // starts with ~/ (or ~\ on Windows). Other paths that start with ~ (e.g.
 // "~backup" or "~user/file") are returned unchanged.
 func ExpandPath(path string) (string, error) {
-	if (path != "~") && !(strings.HasPrefix(path, "~") && (len(path) > 1) && os.IsPathSeparator(path[1])) {
+	if (path != "~") && (!strings.HasPrefix(path, "~") || (len(path) < 2) || !os.IsPathSeparator(path[1])) {
 		return path, nil
 	}
 
