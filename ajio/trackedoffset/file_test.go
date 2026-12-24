@@ -204,7 +204,7 @@ func TestFileSyncOffset(t *testing.T) {
 	assert.NotEqual(t, actualOffset, tracker.Offset())
 
 	// Back in sync
-	tracker.SyncOffset()
+	require.NoError(t, tracker.SyncOffset())
 	actualOffset, err = f.Seek(0, io.SeekCurrent)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(actualOffset), tracker.Offset())
@@ -234,7 +234,7 @@ func TestWriteRead(t *testing.T) {
 
 	reader, err := trackedoffset.Open(tempFile)
 	require.NoError(t, err)
-	defer writer.Close()
+	defer reader.Close()
 
 	buffer := make([]byte, len(expected))
 	rc, err := reader.Read(buffer)
@@ -293,6 +293,8 @@ func TestPeekDiscardUnread(t *testing.T) {
 	assert.Equal(t, uint64(10), tracker.Offset())
 
 	count, err = tracker.Read(buffer[:])
+	require.NoError(t, err)
+	assert.Equal(t, 4, count)
 	assert.Equal(t, "brow", string(buffer[:]))
 
 	// Unread
@@ -348,4 +350,95 @@ func TestWriteReadRune(t *testing.T) {
 	assert.Equal(t, 3, s)
 	assert.Equal(t, '語', r)
 	assert.Equal(t, uint64(6), f.Offset())
+}
+
+// Seek used to leave buffered writes in the buffer, so that they were written
+// at the new offset on the next flush instead of where they belonged.
+func TestFileSeekFlushesPendingWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit-testing")
+	f, err := trackedoffset.Create(path)
+	require.NoError(t, err)
+
+	_, err = f.Write([]byte("0123456789"))
+	require.NoError(t, err)
+
+	// Not flushed yet; seek back and overwrite two bytes in the middle
+	_, err = f.Seek(4, io.SeekStart)
+	require.NoError(t, err)
+	_, err = f.Write([]byte("ab"))
+	require.NoError(t, err)
+	assert.Equal(t, uint64(6), f.Offset())
+
+	require.NoError(t, f.Close())
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "0123ab6789", string(data))
+}
+
+// Seek used to keep data that was buffered by an earlier read, so the next
+// read returned data from the old position.
+func TestFileSeekDiscardsBufferedReads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit-testing")
+	require.NoError(t, os.WriteFile(path, []byte("0123456789"), 0o600))
+
+	f, err := trackedoffset.Open(path)
+	require.NoError(t, err)
+	defer f.Close()
+
+	b, err := f.ReadByte() // buffers the whole file
+	require.NoError(t, err)
+	assert.Equal(t, byte('0'), b)
+
+	_, err = f.Seek(7, io.SeekStart)
+	require.NoError(t, err)
+
+	b, err = f.ReadByte()
+	require.NoError(t, err)
+	assert.Equal(t, byte('7'), b)
+	assert.Equal(t, uint64(8), f.Offset())
+}
+
+// io.SeekCurrent used to be relative to the os.File's position, which is
+// ahead of what has been read when the reader has buffered data.
+func TestFileSeekCurrentIsRelativeToTheTrackedOffset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit-testing")
+	require.NoError(t, os.WriteFile(path, []byte("0123456789"), 0o600))
+
+	f, err := trackedoffset.Open(path)
+	require.NoError(t, err)
+	defer f.Close()
+
+	buf := make([]byte, 3)
+	_, err = io.ReadFull(f, buf)
+	require.NoError(t, err)
+
+	pos, err := f.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), pos)
+
+	pos, err = f.Seek(2, io.SeekCurrent)
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), pos)
+
+	b, err := f.ReadByte()
+	require.NoError(t, err)
+	assert.Equal(t, byte('5'), b)
+}
+
+// Close used to discard data that was written but not yet flushed.
+func TestFileCloseFlushes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit-testing")
+	f, err := trackedoffset.Create(path)
+	require.NoError(t, err)
+
+	_, err = f.Write([]byte("hello"))
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "hello", string(data))
+
+	assert.ErrorIs(t, f.Close(), os.ErrClosed)
 }

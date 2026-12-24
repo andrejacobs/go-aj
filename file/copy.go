@@ -36,9 +36,13 @@ func CopyFile(ctx context.Context, source string, destination string) (int64, er
 		return 0, fmt.Errorf("failed to copy the file %q to %q. %w", source, destination, err)
 	}
 	defer src.Close()
-	defer dest.Close()
 
 	wc, err := copyN(ctx, src, dest, srcInfo.Size())
+	// Errors from writing can surface only when the file is closed (e.g. a
+	// full disk or a network file system), so the close error is not ignored.
+	if closeErr := dest.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return wc, fmt.Errorf("failed to copy the file %q to %q. %w", source, destination, err)
 	}
@@ -53,9 +57,11 @@ func CopyFileN(ctx context.Context, source string, destination string, count int
 		return 0, fmt.Errorf("failed to copy the file %q to %q. %w", source, destination, err)
 	}
 	defer src.Close()
-	defer dest.Close()
 
 	wc, err := copyN(ctx, src, dest, count)
+	if closeErr := dest.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return wc, fmt.Errorf("failed to copy the file %q to %q. %w", source, destination, err)
 	}

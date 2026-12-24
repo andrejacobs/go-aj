@@ -20,7 +20,6 @@
 package file_test
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -89,7 +88,7 @@ func TestExists(t *testing.T) {
 func TestAbsPaths(t *testing.T) {
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
-	defer os.Chdir(cwd)
+	defer func() { require.NoError(t, os.Chdir(cwd)) }()
 
 	tempDir, err := makeValidDir()
 	defer os.RemoveAll(tempDir)
@@ -117,6 +116,7 @@ func TestReplaceExt(t *testing.T) {
 func TestRemoveIfExists(t *testing.T) {
 	f, err := os.CreateTemp("", "delme")
 	require.NoError(t, err)
+	require.NoError(t, f.Close()) // Windows can't remove an open file
 	require.NoError(t, os.Remove(f.Name()))
 
 	assert.NoError(t, file.RemoveIfExists(f.Name()))
@@ -134,7 +134,7 @@ func TestExpandPath(t *testing.T) {
 
 	r, err = file.ExpandPath("~/temp/some-file.txt")
 	require.NoError(t, err)
-	assert.Equal(t, fmt.Sprintf("%s/temp/some-file.txt", home), r)
+	assert.Equal(t, filepath.Join(home, "temp", "some-file.txt"), r)
 
 	r, err = file.ExpandPath("~")
 	require.NoError(t, err)
@@ -176,4 +176,28 @@ func makeInvalidFile() (string, error) {
 		return "", err
 	}
 	return p, nil
+}
+
+// ExpandPath used to turn "~backup" into "$HOME/ackup".
+func TestExpandPathOnlyExpandsTheHomeDirectory(t *testing.T) {
+	for _, p := range []string{"~backup", "~user/file.txt", "a/~/b", ""} {
+		r, err := file.ExpandPath(p)
+		require.NoError(t, err)
+		assert.Equal(t, p, r)
+	}
+}
+
+func TestGlobExt(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub", "dir.txt"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("b"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "c.md"), []byte("c"), 0o600))
+
+	files, err := file.GlobExt(dir, ".txt")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{filepath.Join(dir, "a.txt"), filepath.Join(dir, "sub", "b.txt")}, files)
+
+	_, err = file.GlobExt(filepath.Join(dir, "does-not-exist"), ".txt")
+	assert.Error(t, err)
 }

@@ -27,16 +27,26 @@ import (
 
 	"github.com/andrejacobs/go-aj/stats"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPrintTimeTaken(t *testing.T) {
 	var buf bytes.Buffer
-	stats.PrintTimeTaken(&buf, "test", time.Now(), time.Now().Add(time.Minute))
-	assert.True(t, strings.HasPrefix(buf.String(), "test took: 1m0.0"))
+	start := time.Now()
+	stats.PrintTimeTaken(&buf, "test", start, start.Add(time.Minute))
+	assert.Equal(t, "test took: 1m0s\n", buf.String())
 }
 
+// The elapsed time depends on how fast the test runs (it was flaky with
+// -race under load), so only check that it is a sensible duration.
 func TestMeasureElapsedTime(t *testing.T) {
 	var buf bytes.Buffer
 	stats.MeasureElapsedTime(&buf, "test", time.Now().Add(-1*time.Minute))
-	assert.True(t, strings.HasPrefix(buf.String(), "test took: 1m0.0"))
+
+	out := buf.String()
+	require.True(t, strings.HasPrefix(out, "test took: "), out)
+	elapsed, err := time.ParseDuration(strings.TrimSpace(strings.TrimPrefix(out, "test took: ")))
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, elapsed, time.Minute)
+	assert.Less(t, elapsed, 2*time.Minute)
 }

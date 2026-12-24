@@ -41,7 +41,7 @@ func HashFromReader(ctx context.Context, rd io.Reader, hasher hash.Hash, w io.Wr
 	r := contextio.NewReader(ctx, bufio.NewReader(rd))
 
 	var dest io.Writer
-	if (w != nil) && !reflect.ValueOf(w).IsNil() {
+	if !isNilWriter(w) {
 		dest = io.MultiWriter(hasher, w)
 	} else {
 		dest = hasher
@@ -81,4 +81,21 @@ func HashSHA256(ctx context.Context, path string, w io.Writer) ([]byte, uint64, 
 
 func HashSHA512(ctx context.Context, path string, w io.Writer) ([]byte, uint64, error) {
 	return Hash(ctx, path, sha512.New(), w)
+}
+
+// isNilWriter reports whether w is nil, including a typed nil pointer (or map,
+// func etc.) stored in the interface, e.g. a nil *progressbar.ProgressBar.
+// reflect.Value.IsNil panics for kinds that can't be nil (e.g. a struct
+// value implementing io.Writer), which is why the kind is checked first.
+func isNilWriter(w io.Writer) bool {
+	if w == nil {
+		return true
+	}
+	v := reflect.ValueOf(w)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Interface, reflect.Chan, reflect.UnsafePointer:
+		return v.IsNil()
+	default:
+		return false
+	}
 }

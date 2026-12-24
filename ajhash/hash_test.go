@@ -143,3 +143,28 @@ func TestAllZeroBytes(t *testing.T) {
 	assert.True(t, ajhash.AllZeroBytes(zeroes))
 	assert.False(t, ajhash.AllZeroBytes(notZeroes))
 }
+
+func TestAlgoValid(t *testing.T) {
+	assert.True(t, ajhash.AlgoSHA1.Valid())
+	assert.True(t, ajhash.AlgoSHA256.Valid())
+	assert.True(t, ajhash.AlgoSHA512.Valid())
+	assert.False(t, ajhash.Algo(0).Valid())
+	assert.False(t, ajhash.Algo(42).Valid())
+
+	assert.PanicsWithValue(t, "unknown hashing algorithm 42", func() { ajhash.Algo(42).Size() })
+}
+
+func TestParseAlgo(t *testing.T) {
+	for name, exp := range map[string]ajhash.Algo{
+		"sha1": ajhash.AlgoSHA1, "SHA-1": ajhash.AlgoSHA1,
+		"sha256": ajhash.AlgoSHA256, " Sha-256 ": ajhash.AlgoSHA256,
+		"sha512": ajhash.AlgoSHA512, "SHA512": ajhash.AlgoSHA512,
+	} {
+		algo, err := ajhash.ParseAlgo(name)
+		require.NoError(t, err, name)
+		assert.Equal(t, exp, algo, name)
+	}
+
+	_, err := ajhash.ParseAlgo("md5")
+	assert.ErrorIs(t, err, ajhash.ErrUnknownAlgo)
+}

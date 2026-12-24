@@ -22,8 +22,10 @@ package trackedoffset
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 
 	"github.com/andrejacobs/go-aj/ajmath/safe"
@@ -55,8 +57,17 @@ func NewFile(of *os.File) (*File, error) {
 }
 
 // Close the file and release resources.
+// Any buffered data that has not been written yet is flushed first.
 func (f *File) Close() error {
+	if f.of == nil {
+		return os.ErrClosed
+	}
+
+	flushErr := f.writer.Flush()
 	err := f.of.Close()
+	if flushErr != nil {
+		err = errors.Join(fmt.Errorf("failed to flush buffered data. %w", flushErr), err)
+	}
 	f.of = nil
 	f.reader = nil
 	f.writer = nil
@@ -207,12 +218,37 @@ func (f *File) WriteRune(r rune) (int, error) {
 }
 
 // io.Seeker.
-// It is recommended that you ResetReadBuffer or ResetWriteBuffer.
+//
+// Buffered data that has not been written yet is flushed first (so that it
+// ends up at the offset it was written for) and buffered data that has not
+// been read yet is discarded (so that the next read starts at the new offset).
+// io.SeekCurrent is relative to Offset(), i.e. what has actually been read or
+// written, and not to the underlying file's position (which is ahead of it
+// when data has been buffered by a read).
+//
+// Calling ResetReadBuffer or ResetWriteBuffer after Seek is no longer needed.
 func (f *File) Seek(offset int64, whence int) (int64, error) {
+	if err := f.writer.Flush(); err != nil {
+		return 0, fmt.Errorf("failed to flush buffered data before seeking. %w", err)
+	}
+
+	if whence == io.SeekCurrent {
+		current, err := safe.Uint64ToInt64(f.offset)
+		if err != nil {
+			return 0, err
+		}
+		if (offset > 0) && (current > math.MaxInt64-offset) {
+			return 0, fmt.Errorf("seek offset %d from the current offset %d overflows", offset, current)
+		}
+		offset += current
+		whence = io.SeekStart
+	}
+
 	newOffset, err := f.of.Seek(offset, whence)
 	if err != nil {
 		return newOffset, err
 	}
+	f.reader.Reset(f.of)
 
 	f.offset, err = safe.Int64ToUint64(newOffset)
 	if err != nil {
@@ -259,13 +295,14 @@ func (f *File) Sync() error {
 }
 
 // Discard any buffered data that has not yet been read.
-// Ensure you call this if you have changed the current offset using Seek.
+// NOTE: Seek already does this.
 func (f *File) ResetReadBuffer() {
 	f.reader.Reset(f.of)
 }
 
 // Discard any buffered data that has not yet been written.
-// Ensure you call this if you have changed the current offset using Seek.
+// NOTE: Seek already flushes the write buffer, so this is only needed to
+// deliberately throw away data that was written but not yet flushed.
 func (f *File) ResetWriteBuffer() {
 	f.writer.Reset(f.of)
 }
@@ -299,6 +336,7 @@ func OpenFile(path string, flag int, perm os.FileMode) (*File, error) {
 
 	file, err := NewFile(f)
 	if err != nil {
+		_ = f.Close()
 		return nil, fmt.Errorf("failed to open the file %q. %w", path, err)
 	}
 
@@ -315,6 +353,7 @@ func Open(path string) (*File, error) {
 
 	file, err := NewFile(f)
 	if err != nil {
+		_ = f.Close()
 		return nil, fmt.Errorf("failed to open the file %q. %w", path, err)
 	}
 
@@ -331,6 +370,7 @@ func Create(path string) (*File, error) {
 
 	file, err := NewFile(f)
 	if err != nil {
+		_ = f.Close()
 		return nil, fmt.Errorf("failed to open the file %q. %w", path, err)
 	}
 

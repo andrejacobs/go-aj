@@ -57,8 +57,8 @@ func TestAcquireLockfile(t *testing.T) {
 
 	// Lock
 	lock, err = file.AcquireLockfile(lockPath)
-	defer lock.Release()
 	require.NoError(t, err)
+	defer func() { require.NoError(t, lock.Release()) }()
 	require.NotNil(t, lock)
 	assert.Equal(t, lockPath, lock.Path())
 	assert.Equal(t, os.Getpid(), lock.Pid())

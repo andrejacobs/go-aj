@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 
 //-----------------------------------------------------------------------------
 
-// Create a temporary directory with a couple of files for testing
+// Create a temporary directory with a couple of files for testing.
 func makeFileTree() (string, error) {
 	tempDir, err := os.MkdirTemp("", "unit-testing")
 	if err != nil {
@@ -100,7 +100,7 @@ func makeFileTree() (string, error) {
 	return tempDir, nil
 }
 
-// Create a file with the specified size
+// Create a file with the specified size.
 func makeFile(path string, size int64) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0644)
 	if err != nil {

@@ -20,7 +20,6 @@
 package file_test
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -240,7 +239,7 @@ func TestWalkerExpandsUsersHomeDir(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		require.Equal(t, fmt.Sprintf("%s/does-not-exist", home), path)
+		require.Equal(t, filepath.Join(home, "does-not-exist"), path)
 
 		if rcvErr != nil {
 			return rcvErr
@@ -324,7 +323,7 @@ func expectedFilepathWalk(path string) ([]string, error) {
 	return expected, nil
 }
 
-// fs.DirEntry mock
+// fs.DirEntry mock.
 type testDirEntry struct {
 	name string
 }

@@ -20,6 +20,7 @@ package contextio
 
 import (
 	"context"
+	"errors"
 	"io"
 )
 
@@ -97,9 +98,12 @@ func (w *copier) ReadFrom(r io.Reader) (n int64, err error) {
 	}
 }
 
-// NewCloser wraps an [io.Reader] to handle context cancellation.
+// NewCloser wraps an [io.Closer] to report context cancellation.
 //
-// Context state is checked BEFORE any Close.
+// The underlying Closer is always closed (it used to be skipped when the
+// context was already cancelled, leaking e.g. the file descriptor). When the
+// context has been cancelled its error is returned, joined with any error
+// from closing.
 func NewCloser(ctx context.Context, c io.Closer) io.Closer {
 	return &closer{ctx: ctx, c: c}
 }
@@ -110,10 +114,9 @@ type closer struct {
 }
 
 func (c *closer) Close() error {
-	select {
-	case <-c.ctx.Done():
-		return c.ctx.Err()
-	default:
-		return c.c.Close()
+	err := c.c.Close()
+	if ctxErr := c.ctx.Err(); ctxErr != nil {
+		return errors.Join(ctxErr, err)
 	}
+	return err
 }
