@@ -73,10 +73,22 @@ func FileExists(path string) (bool, error) {
 
 // Recursively find all files in dir that matches the specified extension.
 // NOTE: ext must include the dot (period) e.g.  .txt.
+// An error is returned when dir itself can't be read; sub directories that
+// can't be read are skipped. Directories whose name ends in ext are not files
+// and are not returned.
 func GlobExt(dir string, ext string) ([]string, error) {
 	files := []string{}
-	err := filepath.Walk(dir, func(path string, f os.FileInfo, err error) error {
-		if filepath.Ext(path) == ext {
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == dir {
+				return err
+			}
+			if (d != nil) && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() && (filepath.Ext(path) == ext) {
 			files = append(files, path)
 		}
 		return nil
@@ -134,17 +146,20 @@ func RemoveIfExists(path string) error {
 	return nil
 }
 
-// Expand the path to include the user's home directory if the path starts with the suffix ~.
+// Expand the path to include the user's home directory if the path is ~ or
+// starts with ~/ (or ~\ on Windows). Other paths that start with ~ (e.g.
+// "~backup" or "~user/file") are returned unchanged.
 func ExpandPath(path string) (string, error) {
-	if strings.HasPrefix(path, "~") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		if path == "~" {
-			return home, nil
-		}
-		return filepath.Join(home, path[2:]), nil
+	if (path != "~") && !(strings.HasPrefix(path, "~") && (len(path) > 1) && os.IsPathSeparator(path[1])) {
+		return path, nil
 	}
-	return path, nil
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if path == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, path[2:]), nil
 }

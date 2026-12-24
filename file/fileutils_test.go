@@ -177,3 +177,27 @@ func makeInvalidFile() (string, error) {
 	}
 	return p, nil
 }
+
+// ExpandPath used to turn "~backup" into "$HOME/ackup".
+func TestExpandPathOnlyExpandsTheHomeDirectory(t *testing.T) {
+	for _, p := range []string{"~backup", "~user/file.txt", "a/~/b", ""} {
+		r, err := file.ExpandPath(p)
+		require.NoError(t, err)
+		assert.Equal(t, p, r)
+	}
+}
+
+func TestGlobExt(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub", "dir.txt"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("b"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "c.md"), []byte("c"), 0o600))
+
+	files, err := file.GlobExt(dir, ".txt")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{filepath.Join(dir, "a.txt"), filepath.Join(dir, "sub", "b.txt")}, files)
+
+	_, err = file.GlobExt(filepath.Join(dir, "does-not-exist"), ".txt")
+	assert.Error(t, err)
+}

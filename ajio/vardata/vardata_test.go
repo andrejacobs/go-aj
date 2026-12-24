@@ -22,10 +22,10 @@ package vardata_test
 import (
 	"bytes"
 	"encoding/binary"
-	"math"
 	"io"
-	"runtime"
+	"math"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/andrejacobs/go-aj/ajio/vardata"
